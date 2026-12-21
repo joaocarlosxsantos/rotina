@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Newsreader, Chivo, Silkscreen } from "next/font/google";
 import { getDictionary, intlLocale } from "../lib/i18n";
 import { getLocale } from "../lib/i18n-server";
+import { PulseTracker } from "../components/pulse-tracker";
 import "./globals.css";
 
 const newsreader = Newsreader({
@@ -79,7 +80,10 @@ export default async function RootLayout({
       lang={intlLocale(locale)}
       className={`${newsreader.variable} ${chivo.variable} ${silkscreen.variable}`}
     >
-      <body>{children}</body>
+      <body>
+        <PulseTracker />
+        {children}
+      </body>
     </html>
   );
 }
