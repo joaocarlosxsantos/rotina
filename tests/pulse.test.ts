@@ -126,6 +126,17 @@ test("GET /api/pulse/snapshot retorna 200 PulseProductSnapshotV1 estrito sem vaz
         eventOrder: 1,
         balanceAfter: 0,
       },
+      {
+        id: randomUUID(),
+        userId: todayUser,
+        activityId: a1,
+        day: "2026-12-20",
+        points: -5,
+        status: "skipped",
+        bonus: 0,
+        eventOrder: 2,
+        balanceAfter: 5,
+      },
     ]);
 
     await db.insert(calendarAccounts).values({
@@ -189,19 +200,67 @@ test("GET /api/pulse/snapshot retorna 200 PulseProductSnapshotV1 estrito sem vaz
     }
     assert.equal(body.kpis.find((k) => k.key === "routines")?.value, 2);
     assert.equal(body.kpis.find((k) => k.key === "activities")?.value, 1);
-    assert.equal(body.kpis.find((k) => k.key === "completions")?.value, 2);
+    assert.equal(body.kpis.find((k) => k.key === "completions")?.value, 3);
 
     assert.ok(body.series);
-    assert.equal(body.series[0].key, "completions_daily_30d");
-    assert.equal(body.series[0].points.length, 30);
-    assert.equal(body.series[0].points[29].value, 1);
+    assert.deepEqual(
+      body.series.map((s) => s.key),
+      ["completions_daily_30d", "skips_daily_30d"],
+    );
+    for (const series of body.series) {
+      assertExactKeys(series as unknown as Record<string, unknown>, ["key", "title", "subtitle", "unit", "points"], "series");
+      assert.equal(series.points.length, 30);
+      for (const point of series.points) {
+        assertExactKeys(point as unknown as Record<string, unknown>, ["day", "value"], "series point");
+      }
+    }
+    const completionsSeries = body.series[0];
+    assert.equal(completionsSeries.points[28].value, 1); // 2026-12-20 (skip também conta como linha)
+    assert.equal(completionsSeries.points[29].value, 1); // 2026-12-21
+    assert.equal(completionsSeries.points[0].day, "2026-11-22");
+    assert.equal(completionsSeries.points[29].day, "2026-12-21");
+    const skipsSeries = body.series[1];
+    assert.equal(skipsSeries.points[9].value, 1); // 2026-12-01 (dentro da janela 30d)
+    assert.equal(skipsSeries.points[28].value, 1); // 2026-12-20
+    assert.equal(skipsSeries.points[29].value, 0);
+    assert.equal(skipsSeries.points.reduce((sum, p) => sum + p.value, 0), 2);
+
+    assert.ok(body.breakdowns);
+    assert.deepEqual(
+      body.breakdowns.map((b) => b.key),
+      ["completions_by_status", "activities_by_schedule", "pets_distribution"],
+    );
+    for (const breakdown of body.breakdowns) {
+      assertExactKeys(breakdown as unknown as Record<string, unknown>, ["key", "title", "subtitle", "items"], "breakdown");
+      assert.ok(breakdown.items.length <= 100);
+      for (const item of breakdown.items) {
+        assertExactKeys(item as unknown as Record<string, unknown>, ["label", "count"], "breakdown item");
+        assert.ok(Number.isInteger(item.count) && item.count >= 0);
+      }
+    }
+    const byStatus = body.breakdowns[0];
+    assert.deepEqual(byStatus.items, [
+      { label: "Concluídas", count: 1 },
+      { label: "Puladas", count: 2 },
+    ]);
+    const bySchedule = body.breakdowns[1];
+    assert.deepEqual(bySchedule.items, [
+      { label: "Recorrentes (semana)", count: 0 },
+      { label: "Data única", count: 0 },
+      { label: "Herdam da rotina", count: 1 },
+    ]);
+    const pets = body.breakdowns[2];
+    assert.equal(pets.items.reduce((sum, item) => sum + item.count, 0), 3);
+    assert.ok(pets.items.some((item) => item.label === "Ursinho" && item.count === 1));
+    assert.ok(pets.items.some((item) => item.label === "Gatinho" && item.count === 1));
+    assert.ok(pets.items.some((item) => item.label === "Dragãozinho" && item.count === 1));
 
     assert.ok(body.adoption);
     const adoptionMap = new Map(body.adoption.map((a) => [a.key, a.value]));
     assert.equal(adoptionMap.get("routines_active"), 2);
     assert.equal(adoptionMap.get("activities_active"), 1);
     assert.equal(adoptionMap.get("completions_completed"), 1);
-    assert.equal(adoptionMap.get("completions_skipped"), 1);
+    assert.equal(adoptionMap.get("completions_skipped"), 2);
     assert.equal(adoptionMap.get("calendar_accounts"), 1);
     assert.equal(adoptionMap.get("custom_pets"), 2);
   });

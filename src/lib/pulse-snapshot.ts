@@ -52,6 +52,17 @@ export interface PulseSeries {
   points: PulseSeriesPoint[];
 }
 
+export interface PulseBreakdownItem {
+  label: string;
+  count: number;
+}
+
+export interface PulseBreakdown {
+  key: string;
+  title: string;
+  items: PulseBreakdownItem[];
+}
+
 export interface PulseAdoptionItem {
   key: string;
   label: string;
@@ -69,6 +80,7 @@ export interface PulseProductSnapshotV1 {
   kpis?: PulseKpi[];
   users?: PulseUsersSnapshot;
   series?: PulseSeries[];
+  breakdowns?: PulseBreakdown[];
   adoption?: PulseAdoptionItem[];
 }
 
@@ -146,12 +158,16 @@ export async function buildPulseSnapshot(
         (SELECT COUNT(*)::int FROM completions WHERE status = 'completed') AS completions_completed,
         (SELECT COUNT(*)::int FROM completions WHERE status = 'skipped') AS completions_skipped,
         (SELECT COUNT(*)::int FROM calendar_accounts) AS calendar_accounts,
-        (SELECT COUNT(*)::int FROM user_settings WHERE pet_kind <> 'original') AS custom_pets
+        (SELECT COUNT(*)::int FROM user_settings WHERE pet_kind <> 'original') AS custom_pets,
+        (SELECT COUNT(*)::int FROM activities WHERE archived_at IS NULL AND weekdays IS NOT NULL) AS activities_weekdays,
+        (SELECT COUNT(*)::int FROM activities WHERE archived_at IS NULL AND once_date IS NOT NULL) AS activities_once,
+        (SELECT COUNT(*)::int FROM activities WHERE archived_at IS NULL AND weekdays IS NULL AND once_date IS NULL) AS activities_inherited
     `),
     db.execute(sql`
       SELECT
         to_char(day, 'YYYY-MM-DD') AS day_str,
-        COUNT(*)::int AS cnt
+        COUNT(*)::int AS cnt,
+        COUNT(*) FILTER (WHERE status = 'skipped')::int AS skipped_cnt
       FROM completions
       WHERE day >= ${start30dStr}::date AND day <= ${todayStr}::date
       GROUP BY day
@@ -253,6 +269,9 @@ export async function buildPulseSnapshot(
         completions_skipped?: unknown;
         calendar_accounts?: unknown;
         custom_pets?: unknown;
+        activities_weekdays?: unknown;
+        activities_once?: unknown;
+        activities_inherited?: unknown;
       }[];
     }).rows[0] ?? {};
 
@@ -263,16 +282,52 @@ export async function buildPulseSnapshot(
   const completionsSkipped = toCount(countsRow.completions_skipped);
   const calendarAccountsCount = toCount(countsRow.calendar_accounts);
   const customPetsCount = toCount(countsRow.custom_pets);
+  const activitiesWeekdays = toCount(countsRow.activities_weekdays);
+  const activitiesOnce = toCount(countsRow.activities_once);
+  const activitiesInherited = toCount(countsRow.activities_inherited);
 
   const completionByDay = new Map<string, number>();
-  for (const row of (dailyCompletionsResult as { rows: { day_str: string; cnt: unknown }[] }).rows) {
+  const skipByDay = new Map<string, number>();
+  for (const row of (
+    dailyCompletionsResult as { rows: { day_str: string; cnt: unknown; skipped_cnt: unknown }[] }
+  ).rows) {
     completionByDay.set(row.day_str, toCount(row.cnt));
+    skipByDay.set(row.day_str, toCount(row.skipped_cnt));
   }
 
   const completionsSeriesPoints: PulseSeriesPoint[] = days30d.map((day) => ({
     day,
     value: completionByDay.get(day) ?? 0,
   }));
+  const skipsSeriesPoints: PulseSeriesPoint[] = days30d.map((day) => ({
+    day,
+    value: skipByDay.get(day) ?? 0,
+  }));
+
+  const breakdowns: PulseBreakdown[] = [
+    {
+      key: "completions_by_status",
+      title: "Conclusões por status",
+      items: [
+        { label: "Concluídas", count: completionsCompleted },
+        { label: "Puladas", count: completionsSkipped },
+      ],
+    },
+    {
+      key: "activities_by_schedule",
+      title: "Atividades ativas por agenda",
+      items: [
+        { label: "Recorrentes (semana)", count: activitiesWeekdays },
+        { label: "Data única", count: activitiesOnce },
+        { label: "Herdam da rotina", count: activitiesInherited },
+      ],
+    },
+    {
+      key: "pets_distribution",
+      title: "Pets escolhidos",
+      items: segments.map((segment) => ({ label: segment.label, count: segment.count })),
+    },
+  ];
 
   return {
     schemaVersion: 1,
@@ -320,7 +375,14 @@ export async function buildPulseSnapshot(
         unit: "conclusões",
         points: completionsSeriesPoints,
       },
+      {
+        key: "skips_daily_30d",
+        title: "Puladas diárias (30d)",
+        unit: "puladas",
+        points: skipsSeriesPoints,
+      },
     ],
+    breakdowns,
     adoption: [
       {
         key: "routines_active",
