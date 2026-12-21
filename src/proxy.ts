@@ -11,7 +11,13 @@ export function isPublicAsset(pathname: string): boolean {
 
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
-  if (isPublicAsset(pathname)) return NextResponse.next();
+  if (
+    isPublicAsset(pathname) ||
+    pathname === "/api/health" ||
+    pathname.startsWith("/api/pulse/")
+  ) {
+    return NextResponse.next();
+  }
   // Local: páginas e ações validam sessão no adaptador PGlite. Nenhum fetch de Auth.
   if (authMode() === "local") return NextResponse.next();
   try {
