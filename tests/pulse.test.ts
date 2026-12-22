@@ -261,6 +261,7 @@ test("GET /api/pulse/snapshot retorna 200 PulseProductSnapshotV1 estrito sem vaz
     assert.equal(adoptionMap.get("activities_active"), 1);
     assert.equal(adoptionMap.get("completions_completed"), 1);
     assert.equal(adoptionMap.get("completions_skipped"), 2);
+    assert.equal(body.adoption.find((a) => a.key === "completions_skipped")?.tone, "default");
     assert.equal(adoptionMap.get("calendar_accounts"), 1);
     assert.equal(adoptionMap.get("custom_pets"), 2);
   });

@@ -406,7 +406,7 @@ export async function buildPulseSnapshot(
         key: "completions_skipped",
         label: "Atividades puladas",
         value: completionsSkipped,
-        tone: "warn",
+        tone: "default",
       },
       {
         key: "calendar_accounts",
