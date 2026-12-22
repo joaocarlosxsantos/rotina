@@ -16,7 +16,17 @@ Abra http://127.0.0.1:3000 e crie uma conta em `/criar-conta`; `/entrar` permite
 
 App e scripts leem o ambiente do processo. Next.js também carrega `.env`; os scripts não carregam esse arquivo automaticamente. `.env.example` contém somente nomes vazios. Não use URI de produção no desenvolvimento: dev/teste recusam conexão remota, e produção/Vercel recusam PGlite e configuração ausente.
 
-**A Fase 7 substituiu as migrations SQLite por uma inicial Postgres.** A Fase 5 acrescenta `0001_ordinary_firelord.sql`, não destrutiva: adiciona `user_id` nullable nas três tabelas existentes. Dados antigos são preservados como órfãos e ficam inacessíveis pelas contas; nenhum cadastro assume dados antigos automaticamente. Não apagar a migration inicial nem recriar o banco de produção. Os dados SQLite anteriores não são importados.
+**A Fase 7 substituiu as migrations SQLite por uma inicial Postgres.** O journal atual em `drizzle/meta/_journal.json` contém 6 migrations: `0000_old_colossus.sql` (schema inicial), `0001_ordinary_firelord.sql` (`user_id` nullable nas três tabelas existentes, não destrutiva), `0002_great_centennial.sql` (tabela `user_settings` com `pet_kind`), `0003_exotic_maximus.sql` (tabela `calendar_accounts`), `0004_parched_la_nuit.sql` (`activities.weekdays` e `once_date`) e `0005_twelve_vector_pets.sql` (amplia a check constraint de `pet_kind` para os 12 mascotes vetoriais). Dados antigos pré-`user_id` são preservados como órfãos e ficam inacessíveis pelas contas; nenhum cadastro assume dados antigos automaticamente. Não apagar a migration inicial nem recriar o banco de produção. Os dados SQLite anteriores não são importados.
+
+## Rotas e recursos atuais
+
+- `/` — pública sem sessão: renderiza a página de boas-vindas (`src/app/welcome-page.tsx`) com demo interativa. Autenticada, exibe o painel diário de rotinas, atividades, saldo, sequência, humor do pet e histórico (30 registros recentes).
+- `/rotinas` — criação, edição e arquivamento de rotinas e atividades (exige sessão).
+- `/pets` — catálogo de 12 pets vetoriais (`original`, `gato`, `cachorro`, `coelho`, `dragao`, `planta`, `hamster`, `raposa`, `panda`, `pinguim`, `pintinho`, `coruja`), salvos em `user_settings.pet_kind` (exige sessão). Preview local: `npm run pets:preview`.
+- `/calendario` — integração somente leitura com Google Calendar (exige sessão).
+- `/entrar` e `/criar-conta` — login e cadastro; usuários autenticados são redirecionados para `/`.
+- **Idioma (PT/EN):** seletor de idioma persistido no cookie `rotina_lang` (`pt` padrão ou `en`).
+- **APIs operacionais:** `/api/health` (verifica conectividade com o banco via `SELECT 1`, timeout de 3s), `/api/pulse/hit` (encaminhamento same-origin opcional de pageviews para `PULSE_INGEST_URL` com `PULSE_SITE_KEY`) e `/api/pulse/snapshot` (snapshot JSON protegido por `Authorization: Bearer <PULSE_REPORT_SECRET>`, mínimo 32 caracteres, comparado com `timingSafeEqual`).
 
 ```powershell
 npm test
@@ -63,7 +73,7 @@ Configure os domínios confiáveis e e-mail/senha no Neon Auth. O cadastro com v
 
 O SDK gerencia cookies de produção Secure/HttpOnly/SameSite=Lax; logs do SDK ficam desabilitados. `getSession` ignora cache do cookie para autorizar cada operação contra a sessão atual; Sair chama revogação do SDK e limpeza de cookies. Localmente as senhas usam scrypt com salt aleatório e comparação constante; apenas hashes de tokens de sessão são persistidos. Cookie local é HttpOnly/SameSite=Lax e não Secure para HTTP loopback; o servidor de desenvolvimento escuta somente 127.0.0.1. Não usar contas/senhas reais no adaptador local.
 
-Sem sessão, `/` e `/rotinas` redirecionam a `/entrar` antes de consultar dados. Autenticados em `/entrar` ou `/criar-conta` vão para `/`. Cada ação exige novamente sessão, inclusive quando chamada fora da página. Não se aceita `user_id` do formulário.
+Sem sessão, `/` exibe a página de boas-vindas pública; `/rotinas`, `/pets` e `/calendario` exigem autenticação e redirecionam a `/entrar` antes de consultar dados. Autenticados em `/entrar` ou `/criar-conta` vão para `/`. Cada ação exige novamente sessão, inclusive quando chamada fora da página. Não se aceita `user_id` do formulário.
 
 Neon usa `@neondatabase/serverless` com Pool WebSocket e `drizzle-orm/neon-serverless`, que suportam transações interativas. PGlite usa `drizzle-orm/pglite`, com o mesmo schema `pg-core`. Não há cálculo de saldo fora da transação nem dependência de SQL de outro motor. Referências: [Drizzle + Neon](https://orm.drizzle.team/docs/connect-neon), [transações Drizzle](https://orm.drizzle.team/docs/transactions), [locks Postgres](https://www.postgresql.org/docs/current/explicit-locking.html) e [PGlite](https://pglite.dev/docs/api).
 
@@ -87,7 +97,7 @@ O migrator prepara o schema/tabela de controle antes da transação que aplica o
 
 Autorização por usuário em todas as operações de produto; queries parametrizadas, valores/data/pontos do servidor e texto escapado por React. Ações usam verificação de origem do Next.js e corpo limitado a 32 KB. Falhas retornam mensagens sem credenciais. Ainda é preciso configurar/validar rate limits de login/cadastro no provedor/plataforma; não há limiter distribuído próprio. Login inexistente e senha incorreta compartilham mensagem, mas cadastro e comportamento do provedor ainda podem permitir enumeração de e-mail. Não liberar produção antes do QA remoto autorizado.
 
-`next.config.ts` mantém arquivos `.env*`, dados, `.maestri` e documentação local fora do tracing. Use `npm audit` e `npm audit --omit=dev`. Resultados e limites atuais estão em `VALIDATION-PHASE5.md`; o relatório da portabilidade anterior permanece em `VALIDATION-PHASE7.md`. Navegador é responsabilidade da Lupa pelo portal Maestri; não usar agent-browser.
+`next.config.ts` mantém `./.env*`, `./data/**/*`, `./.maestri/**/*` e `./.impeccable/**/*` fora do tracing. Use `npm audit` e `npm audit --omit=dev`. Resultados e limites atuais estão em `VALIDATION-PHASE5.md`; o relatório da portabilidade anterior permanece em `VALIDATION-PHASE7.md`. Navegador é responsabilidade da Lupa pelo portal Maestri; não usar agent-browser.
 
 ## Google Calendar — Fase 9
 
@@ -146,4 +156,12 @@ Se as variáveis não estiverem configuradas, o recurso de calendário permanece
 - **Sanitização de links:** Links de eventos (`htmlLink`) são validados e renderizados apenas se iniciarem com `https://www.google.com/` ou `https://calendar.google.com/`.
 - **Limpeza de contas órfãs (I3):** A aplicação utiliza autenticação gerenciada via Neon Auth (Better Auth) sem tabela local de usuários nem restrição de chave estrangeira (FK) cascade no banco de dados da aplicação. Caso um usuário seja excluído no Neon Auth, seus registros de contas em `calendar_accounts` podem ser limpos por meio de rotina periódica de manutenção ou job agendado (`DELETE FROM calendar_accounts WHERE user_id NOT IN (...)`) ou via webhook de encerramento de conta.
 - **Resiliência:** A expiração (`invalid_grant`) de uma conta Google não interrompe o carregamento das outras contas conectadas.
+
+## Mutano Pulse e Healthcheck
+
+- `GET /api/health` — rota pública com `Cache-Control: no-store`; executa `SELECT 1` com timeout de 3 segundos e retorna `{ ok: true, status: "healthy" }` (`200`) ou `{ ok: false, status: "unhealthy" }` (`503`).
+- `POST /api/pulse/hit` — rota pública same-origin (corpo máximo de 512 bytes, timeout de 2 segundos). Quando `PULSE_INGEST_URL` e `PULSE_SITE_KEY` estão configuradas, encaminha `{ siteKey, path }` (rejeitando `/api/*`, `/_next/*` e extensões estáticas) e sempre responde `204`. Erros de telemetria são silenciados.
+- `GET /api/pulse/snapshot` — rota pública no proxy, protegida por `Authorization: Bearer <PULSE_REPORT_SECRET>` (mínimo 32 caracteres, `crypto.timingSafeEqual`). Sem segredo válido responde `401`. Retorna métricas agregadas de `src/lib/pulse-snapshot.ts` (`Cache-Control: no-store`).
+
+As três variáveis (`PULSE_REPORT_SECRET`, `PULSE_INGEST_URL`, `PULSE_SITE_KEY`) constam em `.env.example` e são opcionais em desenvolvimento.
 
