@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { getAuthAdapter, getCurrentUser } from "../auth/server";
+import { getAuthAdapter, getFreshCurrentUser } from "../auth/server";
 import { AuthError } from "../auth/contracts";
 import { getDictionary, localizeErrorMessage } from "../lib/i18n";
 import { getLocale } from "../lib/i18n-server";
@@ -32,7 +32,7 @@ export async function authenticate(
       name,
     };
   }
-  if (kind === "signup" && !(await getCurrentUser())) {
+  if (kind === "signup" && !(await getFreshCurrentUser())) {
     redirect("/entrar?status=confira-email");
   }
   redirect("/");

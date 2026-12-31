@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDatabase } from "../db/client";
@@ -16,9 +17,13 @@ export async function getAuthAdapter(): Promise<AuthAdapter> {
     clear: () => jar.set(LOCAL_COOKIE, "", { ...LOCAL_COOKIE_OPTIONS, maxAge: 0 }),
   });
 }
-export async function getCurrentUser(): Promise<CurrentUser | null> {
+export async function getFreshCurrentUser(): Promise<CurrentUser | null> {
   return (await getAuthAdapter()).getCurrentUser();
 }
+
+export const getCurrentUser: () => Promise<CurrentUser | null> = cache(
+  async (): Promise<CurrentUser | null> => getFreshCurrentUser(),
+);
 export async function requireCurrentUser(): Promise<CurrentUser> {
   const user = await getCurrentUser();
   if (!user) redirect("/entrar");

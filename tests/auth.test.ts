@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { sql } from "drizzle-orm";
 import { authMode, AuthError, credentials, routeRedirect, type CurrentUser } from "../src/auth/contracts";
 import { localAdapter, LOCAL_COOKIE_OPTIONS, type SessionCookie } from "../src/auth/local";
 import { neonAdapter, neonAuthConfig, type NeonAuthClient } from "../src/auth/neon";
+import { getCurrentUser, getFreshCurrentUser } from "../src/auth/server";
 import { TEST_USER, withDatabase } from "./helpers";
 
 function jar(): SessionCookie {
@@ -147,4 +150,28 @@ test("erro do provedor Neon gera uma linha estruturada sem vazar credenciais", a
     const text = JSON.stringify(entry);
     for (const leaked of leakedValues) assert.ok(!text.includes(leaked), `vazou em ${operation}: ${leaked}`);
   }
+});
+
+test("getCurrentUser usa React.cache() delegando a getFreshCurrentUser e é compatível com node:test/tsx", async () => {
+  assert.equal(typeof getCurrentUser, "function");
+  assert.equal(typeof getFreshCurrentUser, "function");
+  assert.notEqual(getCurrentUser, getFreshCurrentUser);
+  assert.equal(getCurrentUser.length, 0);
+  assert.equal(getFreshCurrentUser.length, 0);
+
+  // Fora do runtime RSC (node:test/tsx), React.cache() atua como pass-through
+  // e falha apenas ao acessar o escopo de requisição do Next.js (cookies()).
+  await assert.rejects(() => getFreshCurrentUser(), /outside a request scope|cookies/i);
+  await assert.rejects(() => getCurrentUser(), /outside a request scope|cookies/i);
+
+  const serverSource = readFileSync(join(process.cwd(), "src", "auth", "server.ts"), "utf8");
+  assert.match(serverSource, /import\s*\{\s*cache\s*\}\s*from\s*["']react["']/);
+  assert.match(serverSource, /export\s+async\s+function\s+getFreshCurrentUser\s*\(\s*\)/);
+  assert.match(serverSource, /export\s+const\s+getCurrentUser[\s\S]*=\s*cache\([\s\S]*getFreshCurrentUser\(\)/);
+});
+
+test("auth-actions.ts usa getFreshCurrentUser (sem cache) em checagens pós-mutação", () => {
+  const actionsSource = readFileSync(join(process.cwd(), "src", "app", "auth-actions.ts"), "utf8");
+  assert.match(actionsSource, /getFreshCurrentUser/);
+  assert.doesNotMatch(actionsSource, /\bgetCurrentUser\b/);
 });
